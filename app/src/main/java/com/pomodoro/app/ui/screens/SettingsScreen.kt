@@ -1,0 +1,258 @@
+package com.pomodoro.app.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.pomodoro.app.model.PomodoroSettings
+import com.pomodoro.app.model.ThemeMode
+import kotlin.math.roundToInt
+
+@Composable
+fun SettingsScreen(
+    settings: PomodoroSettings,
+    onUpdateSettings: ((PomodoroSettings) -> PomodoroSettings) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        // Appearance / Theme Section
+        SettingsSectionCard(title = "Tampilan") {
+            Text(
+                text = "Tema Aplikasi",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ThemeMode.entries.forEach { mode ->
+                    FilterChip(
+                        selected = settings.themeMode == mode,
+                        onClick = { onUpdateSettings { it.copy(themeMode = mode) } },
+                        label = { Text(mode.label) }
+                    )
+                }
+            }
+        }
+
+        // Timer Durations Section
+        SettingsSectionCard(title = "Durasi Timer") {
+            DurationSliderRow(
+                label = "Durasi Fokus",
+                valueText = "${settings.focusMinutes} menit",
+                value = settings.focusMinutes.toFloat(),
+                range = 5f..90f,
+                steps = 16,
+                onValueChange = { minutes ->
+                    onUpdateSettings { it.copy(focusMinutes = minutes.roundToInt()) }
+                }
+            )
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+            DurationSliderRow(
+                label = "Istirahat Pendek",
+                valueText = "${settings.shortBreakMinutes} menit",
+                value = settings.shortBreakMinutes.toFloat(),
+                range = 1f..20f,
+                steps = 18,
+                onValueChange = { minutes ->
+                    onUpdateSettings { it.copy(shortBreakMinutes = minutes.roundToInt()) }
+                }
+            )
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+            DurationSliderRow(
+                label = "Istirahat Panjang",
+                valueText = "${settings.longBreakMinutes} menit",
+                value = settings.longBreakMinutes.toFloat(),
+                range = 5f..45f,
+                steps = 7,
+                onValueChange = { minutes ->
+                    onUpdateSettings { it.copy(longBreakMinutes = minutes.roundToInt()) }
+                }
+            )
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+            DurationSliderRow(
+                label = "Interval Istirahat Panjang",
+                valueText = "Setiap ${settings.longBreakInterval} sesi",
+                value = settings.longBreakInterval.toFloat(),
+                range = 2f..8f,
+                steps = 5,
+                onValueChange = { count ->
+                    onUpdateSettings { it.copy(longBreakInterval = count.roundToInt()) }
+                }
+            )
+        }
+
+        // Notifications & Alarm Section
+        SettingsSectionCard(title = "Notifikasi & Alarm") {
+            ToggleRow(
+                title = "Notifikasi Sesi Selesai",
+                subtitle = "Tampilkan notifikasi saat timer habis",
+                checked = settings.notificationsEnabled,
+                onCheckedChange = { enabled ->
+                    onUpdateSettings { it.copy(notificationsEnabled = enabled) }
+                }
+            )
+            HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+            ToggleRow(
+                title = "Suara Alarm",
+                subtitle = "Putar suara notifikasi saat sesi selesai",
+                checked = settings.soundEnabled,
+                onCheckedChange = { enabled ->
+                    onUpdateSettings { it.copy(soundEnabled = enabled) }
+                }
+            )
+            HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+            ToggleRow(
+                title = "Getar",
+                subtitle = "Getarkan perangkat saat sesi selesai",
+                checked = settings.vibrationEnabled,
+                onCheckedChange = { enabled ->
+                    onUpdateSettings { it.copy(vibrationEnabled = enabled) }
+                }
+            )
+        }
+
+        // Automation Section
+        SettingsSectionCard(title = "Otomatisasi") {
+            ToggleRow(
+                title = "Mulai Istirahat Otomatis",
+                subtitle = "Langsung mulai istirahat setelah sesi fokus selesai",
+                checked = settings.autoStartBreaks,
+                onCheckedChange = { enabled ->
+                    onUpdateSettings { it.copy(autoStartBreaks = enabled) }
+                }
+            )
+            HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+            ToggleRow(
+                title = "Mulai Fokus Otomatis",
+                subtitle = "Langsung mulai fokus setelah istirahat selesai",
+                checked = settings.autoStartFocus,
+                onCheckedChange = { enabled ->
+                    onUpdateSettings { it.copy(autoStartFocus = enabled) }
+                }
+            )
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+    }
+}
+
+@Composable
+private fun SettingsSectionCard(
+    title: String,
+    content: @Composable () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+        )
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            content()
+        }
+    }
+}
+
+@Composable
+private fun DurationSliderRow(
+    label: String,
+    valueText: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    steps: Int,
+    onValueChange: (Float) -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(text = label, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                text = valueText,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+        Slider(
+            value = value.coerceIn(range.start, range.endInclusive),
+            onValueChange = onValueChange,
+            valueRange = range,
+            steps = steps
+        )
+    }
+}
+
+@Composable
+private fun ToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 12.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange
+        )
+    }
+}
