@@ -30,6 +30,7 @@ class PomodoroTimerService : Service() {
         const val ACTION_SKIP = "com.pomodoro.app.action.SKIP"
         const val ACTION_SWITCH_MODE = "com.pomodoro.app.action.SWITCH_MODE"
         const val ACTION_SYNC_SETTINGS = "com.pomodoro.app.action.SYNC_SETTINGS"
+        const val ACTION_STOP_ALARM = "com.pomodoro.app.action.STOP_ALARM"
         const val EXTRA_MODE = "extra_mode"
 
         fun sendAction(context: Context, action: String, mode: PomodoroMode? = null) {
@@ -79,6 +80,7 @@ class PomodoroTimerService : Service() {
             }
 
             ACTION_SYNC_SETTINGS -> syncWithSettings()
+            ACTION_STOP_ALARM -> AlarmPlayer.stop()
         }
         return START_NOT_STICKY
     }

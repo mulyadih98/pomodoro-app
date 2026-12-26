@@ -42,6 +42,7 @@ private enum class AppTab(val label: String, val icon: ImageVector) {
 @Composable
 fun PomodoroAppRoot(viewModel: PomodoroViewModel) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val playingPreviewSound by viewModel.playingPreviewSound.collectAsStateWithLifecycle()
     var currentTab by rememberSaveable { mutableStateOf(AppTab.TIMER) }
 
     PomodoroTheme(themeMode = uiState.settings.themeMode) {
@@ -113,7 +114,10 @@ fun PomodoroAppRoot(viewModel: PomodoroViewModel) {
 
                 AppTab.SETTINGS -> SettingsScreen(
                     settings = uiState.settings,
+                    playingPreviewSound = playingPreviewSound,
                     onUpdateSettings = viewModel::updateSettings,
+                    onPreviewSound = viewModel::previewAlarmSound,
+                    onStopPreview = viewModel::stopAlarmPreview,
                     modifier = contentModifier
                 )
             }

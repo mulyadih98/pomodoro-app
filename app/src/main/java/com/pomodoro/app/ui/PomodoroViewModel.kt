@@ -4,11 +4,13 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.pomodoro.app.PomodoroApplication
+import com.pomodoro.app.model.AlarmSound
 import com.pomodoro.app.model.PomodoroMode
 import com.pomodoro.app.model.PomodoroSettings
 import com.pomodoro.app.model.TaskItem
 import com.pomodoro.app.model.ThemeMode
 import com.pomodoro.app.model.TimerState
+import com.pomodoro.app.service.AlarmPlayer
 import com.pomodoro.app.service.PomodoroTimerService
 import com.pomodoro.app.service.TimerStateHolder
 import kotlinx.coroutines.flow.SharingStarted
@@ -50,6 +52,16 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
         started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = PomodoroUiState()
     )
+
+    val playingPreviewSound: StateFlow<AlarmSound?> = AlarmPlayer.playingSound
+
+    fun previewAlarmSound(sound: AlarmSound) {
+        AlarmPlayer.togglePreview(appContext, sound)
+    }
+
+    fun stopAlarmPreview() {
+        AlarmPlayer.stop()
+    }
 
     fun startTimer() {
         PomodoroTimerService.sendAction(appContext, PomodoroTimerService.ACTION_START)

@@ -8,8 +8,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.media.AudioAttributes
-import android.media.RingtoneManager
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -131,7 +129,7 @@ class NotificationHelper(private val context: Context) {
         settings: PomodoroSettings
     ) {
         if (settings.soundEnabled) {
-            playCompletionSound()
+            AlarmPlayer.play(context, settings.alarmSound)
         }
         if (settings.vibrationEnabled) {
             triggerCompletionVibration()
@@ -164,6 +162,15 @@ class NotificationHelper(private val context: Context) {
             else -> "Siap kembali fokus untuk sesi berikutnya!"
         }
 
+        val stopAlarmIntent = PendingIntent.getService(
+            context,
+            11,
+            Intent(context, PomodoroTimerService::class.java).apply {
+                action = PomodoroTimerService.ACTION_STOP_ALARM
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
         val notification = NotificationCompat.Builder(context, CHANNEL_ALARM_ID)
             .setSmallIcon(R.drawable.ic_timer_notification)
             .setContentTitle(title)
@@ -171,24 +178,10 @@ class NotificationHelper(private val context: Context) {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(openAppIntent)
+            .addAction(0, "Hentikan Suara", stopAlarmIntent)
             .build()
 
         NotificationManagerCompat.from(context).notify(NOTIFICATION_COMPLETE_ID, notification)
-    }
-
-    private fun playCompletionSound() {
-        try {
-            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-            val ringtone = RingtoneManager.getRingtone(context, uri) ?: return
-            ringtone.audioAttributes = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_ALARM)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                .build()
-            ringtone.play()
-        } catch (_: Exception) {
-            // Ignore audio playback errors on devices without ringtones
-        }
     }
 
     private fun triggerCompletionVibration() {

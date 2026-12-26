@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.pomodoro.app.model.AlarmSound
 import com.pomodoro.app.model.PomodoroSettings
 import com.pomodoro.app.model.TaskItem
 import com.pomodoro.app.model.ThemeMode
@@ -38,6 +39,7 @@ class PomodoroRepository(private val context: Context) {
         val AUTO_START_BREAKS = booleanPreferencesKey("auto_start_breaks")
         val AUTO_START_FOCUS = booleanPreferencesKey("auto_start_focus")
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val ALARM_SOUND = stringPreferencesKey("alarm_sound")
         val TASKS_JSON = stringPreferencesKey("tasks_json")
         val ACTIVE_TASK_ID = stringPreferencesKey("active_task_id")
     }
@@ -45,6 +47,8 @@ class PomodoroRepository(private val context: Context) {
     val settingsFlow: Flow<PomodoroSettings> = context.dataStore.data.map { prefs ->
         val themeName = prefs[Keys.THEME_MODE]
         val themeMode = ThemeMode.entries.firstOrNull { it.name == themeName } ?: ThemeMode.SYSTEM
+        val soundName = prefs[Keys.ALARM_SOUND]
+        val alarmSound = AlarmSound.entries.firstOrNull { it.name == soundName } ?: AlarmSound.BELL_CLASSIC
         PomodoroSettings(
             focusMinutes = prefs[Keys.FOCUS_MINUTES] ?: 25,
             shortBreakMinutes = prefs[Keys.SHORT_BREAK_MINUTES] ?: 5,
@@ -55,7 +59,8 @@ class PomodoroRepository(private val context: Context) {
             notificationsEnabled = prefs[Keys.NOTIFICATIONS_ENABLED] ?: true,
             autoStartBreaks = prefs[Keys.AUTO_START_BREAKS] ?: false,
             autoStartFocus = prefs[Keys.AUTO_START_FOCUS] ?: false,
-            themeMode = themeMode
+            themeMode = themeMode,
+            alarmSound = alarmSound
         )
     }
 
@@ -87,6 +92,7 @@ class PomodoroRepository(private val context: Context) {
             prefs[Keys.AUTO_START_BREAKS] = settings.autoStartBreaks
             prefs[Keys.AUTO_START_FOCUS] = settings.autoStartFocus
             prefs[Keys.THEME_MODE] = settings.themeMode.name
+            prefs[Keys.ALARM_SOUND] = settings.alarmSound.name
         }
     }
 

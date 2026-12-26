@@ -14,6 +14,15 @@ enum class ThemeMode(val label: String) {
     DARK("Gelap")
 }
 
+enum class AlarmSound(val label: String, val durationLabel: String) {
+    BELL_CLASSIC("Lonceng Klasik", "4,8 dtk"),
+    MORNING_CHIME("Nada Pagi", "5,0 dtk"),
+    DIGITAL("Alarm Digital", "4,6 dtk"),
+    ZEN_GONG("Gong Zen", "5,5 dtk"),
+    FOCUS_MELODY("Melodi Fokus", "5,2 dtk"),
+    SYSTEM_ALARM("Alarm Sistem HP", "6,0 dtk")
+}
+
 @Serializable
 data class PomodoroSettings(
     val focusMinutes: Int = 25,
@@ -25,7 +34,8 @@ data class PomodoroSettings(
     val notificationsEnabled: Boolean = true,
     val autoStartBreaks: Boolean = false,
     val autoStartFocus: Boolean = false,
-    val themeMode: ThemeMode = ThemeMode.SYSTEM
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val alarmSound: AlarmSound = AlarmSound.BELL_CLASSIC
 ) {
     fun durationMillisFor(mode: PomodoroMode): Long {
         val minutes = when (mode) {

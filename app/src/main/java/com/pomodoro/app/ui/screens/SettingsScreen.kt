@@ -1,5 +1,6 @@
 package com.pomodoro.app.ui.screens
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,22 +9,32 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.pomodoro.app.model.AlarmSound
 import com.pomodoro.app.model.PomodoroSettings
 import com.pomodoro.app.model.ThemeMode
 import kotlin.math.roundToInt
@@ -31,9 +42,15 @@ import kotlin.math.roundToInt
 @Composable
 fun SettingsScreen(
     settings: PomodoroSettings,
+    playingPreviewSound: AlarmSound?,
     onUpdateSettings: ((PomodoroSettings) -> PomodoroSettings) -> Unit,
+    onPreviewSound: (AlarmSound) -> Unit,
+    onStopPreview: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    DisposableEffect(Unit) {
+        onDispose { onStopPreview() }
+    }
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -123,12 +140,68 @@ fun SettingsScreen(
             HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
             ToggleRow(
                 title = "Suara Alarm",
-                subtitle = "Putar suara notifikasi saat sesi selesai",
+                subtitle = "Putar suara alarm saat sesi selesai",
                 checked = settings.soundEnabled,
                 onCheckedChange = { enabled ->
+                    if (!enabled) onStopPreview()
                     onUpdateSettings { it.copy(soundEnabled = enabled) }
                 }
             )
+            if (settings.soundEnabled) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "Pilih Nada Alarm",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                AlarmSound.entries.forEach { sound ->
+                    val isSelected = settings.alarmSound == sound
+                    val isPlaying = playingPreviewSound == sound
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable {
+                                onUpdateSettings { it.copy(alarmSound = sound) }
+                            }
+                            .padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(
+                            selected = isSelected,
+                            onClick = {
+                                onUpdateSettings { it.copy(alarmSound = sound) }
+                            }
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = sound.label,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
+                            )
+                            Text(
+                                text = "Durasi ~${sound.durationLabel}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        IconButton(onClick = { onPreviewSound(sound) }) {
+                            Icon(
+                                imageVector = if (isPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                                contentDescription = if (isPlaying) "Hentikan pratinjau" else "Putar pratinjau ${sound.label}",
+                                tint = if (isPlaying) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
+                        }
+                    }
+                }
+            }
             HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
             ToggleRow(
                 title = "Getar",
