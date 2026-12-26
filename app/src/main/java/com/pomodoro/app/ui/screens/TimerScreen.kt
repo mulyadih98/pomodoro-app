@@ -150,10 +150,12 @@ fun TimerScreen(
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = PomodoroLogic.formatMillis(timer.remainingMillis),
-                    fontSize = 56.sp,
-                    fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onBackground,
-                    fontFeatureSettings = "tnum"
+                    style = MaterialTheme.typography.displayLarge.copy(
+                        fontSize = 56.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFeatureSettings = "tnum"
+                    )
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
