@@ -3,6 +3,7 @@ package com.pomodoro.app.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.pomodoro.app.BuildConfig
 import com.pomodoro.app.PomodoroApplication
 import com.pomodoro.app.model.AlarmSound
 import com.pomodoro.app.model.InterruptedContext
@@ -16,11 +17,19 @@ import com.pomodoro.app.model.TimerState
 import com.pomodoro.app.service.AlarmPlayer
 import com.pomodoro.app.service.PomodoroTimerService
 import com.pomodoro.app.service.TimerStateHolder
+import com.pomodoro.app.update.AppUpdater
+import com.pomodoro.app.update.InstallLaunchResult
+import com.pomodoro.app.update.ReleaseInfo
+import com.pomodoro.app.update.UpdateCheckResult
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.io.File
 
 data class PomodoroUiState(
     val timer: TimerState = TimerState(),
@@ -38,6 +47,16 @@ data class PomodoroUiState(
     val activeProject: ProjectItem?
         get() = activeTask?.projectId?.let { pid -> projects.firstOrNull { it.id == pid } }
 }
+
+data class UpdateUiState(
+    val isChecking: Boolean = false,
+    val availableRelease: ReleaseInfo? = null,
+    val downloadedApk: File? = null,
+    val isDownloading: Boolean = false,
+    val downloadProgress: Float = 0f,
+    val statusMessage: String? = null,
+    val showUpdateDialog: Boolean = false
+)
 
 class PomodoroViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -75,6 +94,133 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
     )
 
     val playingPreviewSound: StateFlow<AlarmSound?> = AlarmPlayer.playingSound
+
+    private val _updateState = MutableStateFlow(UpdateUiState())
+    val updateState: StateFlow<UpdateUiState> = _updateState.asStateFlow()
+
+    init {
+        checkForUpdates(silent = true)
+    }
+
+    fun checkForUpdates(silent: Boolean = false) {
+        if (_updateState.value.isChecking || _updateState.value.isDownloading) return
+        viewModelScope.launch {
+            _updateState.update {
+                it.copy(
+                    isChecking = true,
+                    statusMessage = if (silent) it.statusMessage else "Memeriksa pembaruan..."
+                )
+            }
+            when (val result = AppUpdater.checkForUpdate(BuildConfig.VERSION_NAME)) {
+                is UpdateCheckResult.UpdateAvailable -> {
+                    _updateState.update {
+                        it.copy(
+                            isChecking = false,
+                            availableRelease = result.release,
+                            downloadedApk = null,
+                            statusMessage = "Tersedia versi baru: ${result.release.tagName}",
+                            showUpdateDialog = true
+                        )
+                    }
+                }
+
+                UpdateCheckResult.UpToDate -> {
+                    _updateState.update {
+                        it.copy(
+                            isChecking = false,
+                            availableRelease = null,
+                            statusMessage = if (silent) null else "Aplikasi sudah versi terbaru (v${BuildConfig.VERSION_NAME})"
+                        )
+                    }
+                }
+
+                UpdateCheckResult.NoReleasesYet -> {
+                    _updateState.update {
+                        it.copy(
+                            isChecking = false,
+                            statusMessage = if (silent) null else "Belum ada rilis di GitHub Releases"
+                        )
+                    }
+                }
+
+                is UpdateCheckResult.Error -> {
+                    _updateState.update {
+                        it.copy(
+                            isChecking = false,
+                            statusMessage = if (silent) null else "Gagal cek update: ${result.message}"
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun downloadAndInstallUpdate() {
+        val current = _updateState.value
+        val existingFile = current.downloadedApk
+        if (existingFile != null && existingFile.exists()) {
+            launchUpdateInstaller(existingFile)
+            return
+        }
+
+        val release = current.availableRelease ?: return
+        if (current.isDownloading) return
+
+        viewModelScope.launch {
+            _updateState.update {
+                it.copy(
+                    isDownloading = true,
+                    downloadProgress = 0f,
+                    statusMessage = "Mengunduh ${release.tagName}..."
+                )
+            }
+            val result = AppUpdater.downloadApk(appContext, release) { progress ->
+                _updateState.update { it.copy(downloadProgress = progress) }
+            }
+            result.fold(
+                onSuccess = { apkFile ->
+                    _updateState.update {
+                        it.copy(
+                            isDownloading = false,
+                            downloadProgress = 1f,
+                            downloadedApk = apkFile,
+                            statusMessage = "Unduhan selesai, membuka installer..."
+                        )
+                    }
+                    launchUpdateInstaller(apkFile)
+                },
+                onFailure = { err ->
+                    _updateState.update {
+                        it.copy(
+                            isDownloading = false,
+                            statusMessage = "Gagal mengunduh: ${err.localizedMessage ?: "error"}"
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    private fun launchUpdateInstaller(apkFile: File) {
+        when (AppUpdater.launchInstaller(appContext, apkFile)) {
+            InstallLaunchResult.LAUNCHED -> {
+                _updateState.update { it.copy(showUpdateDialog = false) }
+            }
+
+            InstallLaunchResult.NEEDS_PERMISSION -> {
+                _updateState.update {
+                    it.copy(
+                        statusMessage = "Aktifkan izin \"Install aplikasi tidak dikenal\", lalu ketuk Pasang Sekarang lagi."
+                    )
+                }
+            }
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        if (_updateState.value.isDownloading) return
+        _updateState.update { it.copy(showUpdateDialog = false) }
+    }
 
     fun previewAlarmSound(sound: AlarmSound) {
         AlarmPlayer.togglePreview(appContext, sound)

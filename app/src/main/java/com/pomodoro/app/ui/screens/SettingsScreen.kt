@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -16,8 +17,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -39,15 +43,19 @@ import com.pomodoro.app.BuildConfig
 import com.pomodoro.app.model.AlarmSound
 import com.pomodoro.app.model.PomodoroSettings
 import com.pomodoro.app.model.ThemeMode
+import com.pomodoro.app.ui.UpdateUiState
 import kotlin.math.roundToInt
 
 @Composable
 fun SettingsScreen(
     settings: PomodoroSettings,
     playingPreviewSound: AlarmSound?,
+    updateState: UpdateUiState,
     onUpdateSettings: ((PomodoroSettings) -> PomodoroSettings) -> Unit,
     onPreviewSound: (AlarmSound) -> Unit,
     onStopPreview: () -> Unit,
+    onCheckUpdates: () -> Unit,
+    onInstallUpdate: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     DisposableEffect(Unit) {
@@ -234,6 +242,61 @@ fun SettingsScreen(
                     onUpdateSettings { it.copy(autoStartFocus = enabled) }
                 }
             )
+        }
+
+        // App Update Section
+        SettingsSectionCard(title = "Pembaruan Aplikasi") {
+            Text(
+                text = "Versi terpasang: v${BuildConfig.VERSION_NAME} (Build #${BuildConfig.VERSION_CODE})",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium
+            )
+            if (!updateState.statusMessage.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = updateState.statusMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalButton(
+                    onClick = onCheckUpdates,
+                    enabled = !updateState.isChecking && !updateState.isDownloading
+                ) {
+                    if (updateState.isChecking) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Memeriksa...")
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.SystemUpdate,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Cek Update")
+                    }
+                }
+                if (updateState.availableRelease != null) {
+                    FilledTonalButton(
+                        onClick = onInstallUpdate,
+                        enabled = !updateState.isDownloading
+                    ) {
+                        Text(
+                            if (updateState.downloadedApk != null) {
+                                "Pasang Sekarang"
+                            } else {
+                                "Update ke ${updateState.availableRelease.tagName}"
+                            }
+                        )
+                    }
+                }
+            }
         }
 
         Spacer(modifier = Modifier.height(8.dp))
