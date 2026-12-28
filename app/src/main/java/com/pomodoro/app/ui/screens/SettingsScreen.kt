@@ -33,7 +33,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.pomodoro.app.BuildConfig
 import com.pomodoro.app.model.AlarmSound
 import com.pomodoro.app.model.PomodoroSettings
 import com.pomodoro.app.model.ThemeMode
@@ -234,6 +236,14 @@ fun SettingsScreen(
             )
         }
 
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = "Pomodoro Focus v${BuildConfig.VERSION_NAME} (Build #${BuildConfig.VERSION_CODE})",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
+        )
         Spacer(modifier = Modifier.height(16.dp))
     }
 }
