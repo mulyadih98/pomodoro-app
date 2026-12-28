@@ -164,6 +164,7 @@ fun PomodoroAppRoot(viewModel: PomodoroViewModel) {
                             text = release.releaseNotes,
                             style = MaterialTheme.typography.bodyMedium
                         )
+                        val statusMsg = updateState.statusMessage
                         if (updateState.isDownloading) {
                             Spacer(modifier = Modifier.height(14.dp))
                             LinearProgressIndicator(
@@ -176,10 +177,10 @@ fun PomodoroAppRoot(viewModel: PomodoroViewModel) {
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                        } else if (!updateState.statusMessage.isNullOrBlank() && updateState.downloadedApk != null) {
+                        } else if (!statusMsg.isNullOrBlank() && updateState.downloadedApk != null) {
                             Spacer(modifier = Modifier.height(10.dp))
                             Text(
-                                text = updateState.statusMessage,
+                                text = statusMsg,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.primary
                             )
