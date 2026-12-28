@@ -9,7 +9,10 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.pomodoro.app.model.AlarmSound
+import com.pomodoro.app.model.InterruptedContext
 import com.pomodoro.app.model.PomodoroSettings
+import com.pomodoro.app.model.ProjectItem
+import com.pomodoro.app.model.SessionLog
 import com.pomodoro.app.model.TaskItem
 import com.pomodoro.app.model.ThemeMode
 import kotlinx.coroutines.flow.Flow
@@ -40,8 +43,11 @@ class PomodoroRepository(private val context: Context) {
         val AUTO_START_FOCUS = booleanPreferencesKey("auto_start_focus")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val ALARM_SOUND = stringPreferencesKey("alarm_sound")
+        val PROJECTS_JSON = stringPreferencesKey("projects_json")
         val TASKS_JSON = stringPreferencesKey("tasks_json")
         val ACTIVE_TASK_ID = stringPreferencesKey("active_task_id")
+        val INTERRUPTED_CONTEXT_JSON = stringPreferencesKey("interrupted_context_json")
+        val SESSION_LOGS_JSON = stringPreferencesKey("session_logs_json")
     }
 
     val settingsFlow: Flow<PomodoroSettings> = context.dataStore.data.map { prefs ->
@@ -64,13 +70,25 @@ class PomodoroRepository(private val context: Context) {
         )
     }
 
+    val projectsFlow: Flow<List<ProjectItem>> = context.dataStore.data.map { prefs ->
+        decodeProjects(prefs[Keys.PROJECTS_JSON])
+    }
+
     val tasksFlow: Flow<List<TaskItem>> = context.dataStore.data.map { prefs ->
-        val raw = prefs[Keys.TASKS_JSON] ?: return@map emptyList()
-        runCatching { json.decodeFromString<List<TaskItem>>(raw) }.getOrDefault(emptyList())
+        decodeTasks(prefs[Keys.TASKS_JSON])
     }
 
     val activeTaskIdFlow: Flow<String?> = context.dataStore.data.map { prefs ->
         prefs[Keys.ACTIVE_TASK_ID]?.takeIf { it.isNotBlank() }
+    }
+
+    val interruptedContextFlow: Flow<InterruptedContext?> = context.dataStore.data.map { prefs ->
+        val raw = prefs[Keys.INTERRUPTED_CONTEXT_JSON] ?: return@map null
+        runCatching { json.decodeFromString<InterruptedContext>(raw) }.getOrNull()
+    }
+
+    val sessionLogsFlow: Flow<List<SessionLog>> = context.dataStore.data.map { prefs ->
+        decodeSessionLogs(prefs[Keys.SESSION_LOGS_JSON])
     }
 
     suspend fun getSettings(): PomodoroSettings = settingsFlow.first()
@@ -79,6 +97,8 @@ class PomodoroRepository(private val context: Context) {
         val activeId = activeTaskIdFlow.first() ?: return null
         return tasksFlow.first().firstOrNull { it.id == activeId }
     }
+
+    suspend fun getProjects(): List<ProjectItem> = projectsFlow.first()
 
     suspend fun updateSettings(settings: PomodoroSettings) {
         context.dataStore.edit { prefs ->
@@ -96,22 +116,154 @@ class PomodoroRepository(private val context: Context) {
         }
     }
 
-    suspend fun addTask(title: String, estimatedPomodoros: Int): TaskItem {
-        val trimmed = title.trim()
-        val newTask = TaskItem(
+    suspend fun addProject(name: String, colorHex: Long): ProjectItem {
+        val project = ProjectItem(
             id = UUID.randomUUID().toString(),
-            title = trimmed,
-            estimatedPomodoros = estimatedPomodoros.coerceIn(1, 12)
+            name = name.trim(),
+            colorHex = colorHex
         )
         context.dataStore.edit { prefs ->
+            val current = decodeProjects(prefs[Keys.PROJECTS_JSON])
+            prefs[Keys.PROJECTS_JSON] = json.encodeToString(current + project)
+        }
+        return project
+    }
+
+    suspend fun deleteProject(projectId: String) {
+        context.dataStore.edit { prefs ->
+            val projects = decodeProjects(prefs[Keys.PROJECTS_JSON]).filterNot { it.id == projectId }
+            prefs[Keys.PROJECTS_JSON] = json.encodeToString(projects)
+
+            val tasks = decodeTasks(prefs[Keys.TASKS_JSON]).filterNot { it.projectId == projectId }
+            prefs[Keys.TASKS_JSON] = json.encodeToString(tasks)
+
+            val activeId = prefs[Keys.ACTIVE_TASK_ID]
+            if (activeId != null && tasks.none { it.id == activeId }) {
+                val next = tasks.firstOrNull { !it.isCompleted }
+                if (next != null) {
+                    prefs[Keys.ACTIVE_TASK_ID] = next.id
+                } else {
+                    prefs.remove(Keys.ACTIVE_TASK_ID)
+                }
+            }
+        }
+    }
+
+    suspend fun addTask(
+        title: String,
+        estimatedPomodoros: Int,
+        projectId: String? = null,
+        isAdHoc: Boolean = false,
+        setAsActive: Boolean = false
+    ): TaskItem {
+        var createdTask: TaskItem? = null
+        context.dataStore.edit { prefs ->
             val current = decodeTasks(prefs[Keys.TASKS_JSON])
-            val updated = listOf(newTask) + current
+            val nextStepOrder = if (projectId != null && !isAdHoc) {
+                (current.filter { it.projectId == projectId && !it.isAdHoc }
+                    .maxOfOrNull { it.stepOrder } ?: 0) + 1
+            } else {
+                0
+            }
+
+            val newTask = TaskItem(
+                id = UUID.randomUUID().toString(),
+                title = title.trim(),
+                projectId = projectId,
+                stepOrder = nextStepOrder,
+                isAdHoc = isAdHoc,
+                estimatedPomodoros = estimatedPomodoros.coerceIn(1, 12)
+            )
+            createdTask = newTask
+
+            val updated = current + newTask
             prefs[Keys.TASKS_JSON] = json.encodeToString(updated)
-            if (prefs[Keys.ACTIVE_TASK_ID].isNullOrBlank()) {
+            if (setAsActive || prefs[Keys.ACTIVE_TASK_ID].isNullOrBlank()) {
                 prefs[Keys.ACTIVE_TASK_ID] = newTask.id
             }
         }
-        return newTask
+        return createdTask!!
+    }
+
+    suspend fun switchToAdHoc(
+        adHocTitle: String,
+        adHocProjectId: String?,
+        estimatedPomodoros: Int,
+        bookmarkNote: String
+    ) {
+        context.dataStore.edit { prefs ->
+            val currentTasks = decodeTasks(prefs[Keys.TASKS_JSON])
+            val projects = decodeProjects(prefs[Keys.PROJECTS_JSON])
+            val currentActiveId = prefs[Keys.ACTIVE_TASK_ID]
+            val currentActiveTask = currentTasks.firstOrNull { it.id == currentActiveId }
+
+            val cleanedNote = bookmarkNote.trim()
+            val updatedTasksWithNote = if (currentActiveTask != null && cleanedNote.isNotEmpty()) {
+                currentTasks.map { task ->
+                    if (task.id == currentActiveTask.id) {
+                        task.copy(contextNote = cleanedNote)
+                    } else {
+                        task
+                    }
+                }
+            } else {
+                currentTasks
+            }
+
+            if (currentActiveTask != null && !currentActiveTask.isCompleted) {
+                val projectName = projects.firstOrNull { it.id == currentActiveTask.projectId }?.name
+                val interrupted = InterruptedContext(
+                    previousTaskId = currentActiveTask.id,
+                    previousTaskTitle = currentActiveTask.title,
+                    previousProjectName = projectName,
+                    previousStepOrder = currentActiveTask.stepOrder,
+                    bookmarkNote = cleanedNote.ifEmpty { currentActiveTask.contextNote }
+                )
+                prefs[Keys.INTERRUPTED_CONTEXT_JSON] = json.encodeToString(interrupted)
+            }
+
+            val adHocTask = TaskItem(
+                id = UUID.randomUUID().toString(),
+                title = adHocTitle.trim(),
+                projectId = adHocProjectId,
+                stepOrder = 0,
+                isAdHoc = true,
+                estimatedPomodoros = estimatedPomodoros.coerceIn(1, 12)
+            )
+
+            prefs[Keys.TASKS_JSON] = json.encodeToString(listOf(adHocTask) + updatedTasksWithNote)
+            prefs[Keys.ACTIVE_TASK_ID] = adHocTask.id
+        }
+    }
+
+    suspend fun resumeInterruptedContext() {
+        context.dataStore.edit { prefs ->
+            val raw = prefs[Keys.INTERRUPTED_CONTEXT_JSON] ?: return@edit
+            val interrupted = runCatching { json.decodeFromString<InterruptedContext>(raw) }.getOrNull()
+            if (interrupted != null) {
+                val tasks = decodeTasks(prefs[Keys.TASKS_JSON])
+                if (tasks.any { it.id == interrupted.previousTaskId }) {
+                    prefs[Keys.ACTIVE_TASK_ID] = interrupted.previousTaskId
+                }
+            }
+            prefs.remove(Keys.INTERRUPTED_CONTEXT_JSON)
+        }
+    }
+
+    suspend fun dismissInterruptedContext() {
+        context.dataStore.edit { prefs ->
+            prefs.remove(Keys.INTERRUPTED_CONTEXT_JSON)
+        }
+    }
+
+    suspend fun updateTaskContextNote(taskId: String, note: String) {
+        context.dataStore.edit { prefs ->
+            val current = decodeTasks(prefs[Keys.TASKS_JSON])
+            val updated = current.map { task ->
+                if (task.id == taskId) task.copy(contextNote = note.trim()) else task
+            }
+            prefs[Keys.TASKS_JSON] = json.encodeToString(updated)
+        }
     }
 
     suspend fun setActiveTask(taskId: String?) {
@@ -134,9 +286,16 @@ class PomodoroRepository(private val context: Context) {
 
             val toggled = updated.firstOrNull { it.id == taskId }
             if (toggled?.isCompleted == true && prefs[Keys.ACTIVE_TASK_ID] == taskId) {
-                val nextIncomplete = updated.firstOrNull { !it.isCompleted }
-                if (nextIncomplete != null) {
-                    prefs[Keys.ACTIVE_TASK_ID] = nextIncomplete.id
+                val nextInSameProject = if (toggled.projectId != null && !toggled.isAdHoc) {
+                    updated
+                        .filter { it.projectId == toggled.projectId && !it.isAdHoc && !it.isCompleted }
+                        .minByOrNull { it.stepOrder }
+                } else {
+                    null
+                }
+                val fallback = nextInSameProject ?: updated.firstOrNull { !it.isCompleted }
+                if (fallback != null) {
+                    prefs[Keys.ACTIVE_TASK_ID] = fallback.id
                 } else {
                     prefs.remove(Keys.ACTIVE_TASK_ID)
                 }
@@ -168,23 +327,52 @@ class PomodoroRepository(private val context: Context) {
         }
     }
 
-    suspend fun incrementActiveTaskPomodoro() {
+    suspend fun recordCompletedFocusSession(durationMinutes: Int) {
         context.dataStore.edit { prefs ->
-            val activeId = prefs[Keys.ACTIVE_TASK_ID] ?: return@edit
-            val current = decodeTasks(prefs[Keys.TASKS_JSON])
-            val updated = current.map { task ->
-                if (task.id == activeId) {
-                    task.copy(completedPomodoros = task.completedPomodoros + 1)
-                } else {
-                    task
+            val activeId = prefs[Keys.ACTIVE_TASK_ID]
+            val currentTasks = decodeTasks(prefs[Keys.TASKS_JSON])
+            val projects = decodeProjects(prefs[Keys.PROJECTS_JSON])
+            val activeTask = currentTasks.firstOrNull { it.id == activeId }
+
+            if (activeTask != null) {
+                val updatedTasks = currentTasks.map { task ->
+                    if (task.id == activeTask.id) {
+                        task.copy(completedPomodoros = task.completedPomodoros + 1)
+                    } else {
+                        task
+                    }
                 }
+                prefs[Keys.TASKS_JSON] = json.encodeToString(updatedTasks)
             }
-            prefs[Keys.TASKS_JSON] = json.encodeToString(updated)
+
+            val projectName = projects.firstOrNull { it.id == activeTask?.projectId }?.name ?: "Umum"
+            val newLog = SessionLog(
+                id = UUID.randomUUID().toString(),
+                timestampMillis = System.currentTimeMillis(),
+                durationMinutes = durationMinutes.coerceAtLeast(1),
+                projectId = activeTask?.projectId,
+                projectName = projectName,
+                taskTitle = activeTask?.title ?: "Fokus Umum",
+                isAdHoc = activeTask?.isAdHoc ?: false
+            )
+            val currentLogs = decodeSessionLogs(prefs[Keys.SESSION_LOGS_JSON])
+            val trimmedLogs = (listOf(newLog) + currentLogs).take(500)
+            prefs[Keys.SESSION_LOGS_JSON] = json.encodeToString(trimmedLogs)
         }
+    }
+
+    private fun decodeProjects(raw: String?): List<ProjectItem> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching { json.decodeFromString<List<ProjectItem>>(raw) }.getOrDefault(emptyList())
     }
 
     private fun decodeTasks(raw: String?): List<TaskItem> {
         if (raw.isNullOrBlank()) return emptyList()
         return runCatching { json.decodeFromString<List<TaskItem>>(raw) }.getOrDefault(emptyList())
+    }
+
+    private fun decodeSessionLogs(raw: String?): List<SessionLog> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching { json.decodeFromString<List<SessionLog>>(raw) }.getOrDefault(emptyList())
     }
 }

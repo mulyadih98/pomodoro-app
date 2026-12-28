@@ -48,14 +48,53 @@ data class PomodoroSettings(
 }
 
 @Serializable
+data class ProjectItem(
+    val id: String,
+    val name: String,
+    val colorHex: Long = 0xFFD84339,
+    val createdAtMillis: Long = System.currentTimeMillis()
+)
+
+@Serializable
 data class TaskItem(
     val id: String,
     val title: String,
+    val projectId: String? = null,
+    val stepOrder: Int = 0,
+    val isAdHoc: Boolean = false,
+    val contextNote: String = "",
     val estimatedPomodoros: Int = 1,
     val completedPomodoros: Int = 0,
     val isCompleted: Boolean = false,
     val createdAtMillis: Long = System.currentTimeMillis()
 )
+
+@Serializable
+data class InterruptedContext(
+    val previousTaskId: String,
+    val previousTaskTitle: String,
+    val previousProjectName: String? = null,
+    val previousStepOrder: Int = 0,
+    val bookmarkNote: String = "",
+    val interruptedAtMillis: Long = System.currentTimeMillis()
+)
+
+@Serializable
+data class SessionLog(
+    val id: String,
+    val timestampMillis: Long = System.currentTimeMillis(),
+    val durationMinutes: Int,
+    val projectId: String? = null,
+    val projectName: String = "Umum",
+    val taskTitle: String = "Fokus Umum",
+    val isAdHoc: Boolean = false
+)
+
+enum class ReportPeriod(val label: String) {
+    TODAY("Hari Ini"),
+    WEEK("7 Hari"),
+    ALL("Semua")
+}
 
 data class TimerState(
     val mode: PomodoroMode = PomodoroMode.FOCUS,

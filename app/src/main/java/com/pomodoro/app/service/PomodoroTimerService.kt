@@ -159,7 +159,7 @@ class PomodoroTimerService : Service() {
         )
 
         if (transition.focusSessionCompleted) {
-            repository.incrementActiveTaskPomodoro()
+            repository.recordCompletedFocusSession(settings.focusMinutes)
         }
 
         notificationHelper.notifySessionComplete(

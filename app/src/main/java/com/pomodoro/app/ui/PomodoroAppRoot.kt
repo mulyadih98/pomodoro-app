@@ -2,6 +2,7 @@ package com.pomodoro.app.ui
 
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Assessment
 import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.DarkMode
@@ -27,6 +28,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pomodoro.app.model.ThemeMode
+import com.pomodoro.app.ui.screens.ReportScreen
 import com.pomodoro.app.ui.screens.SettingsScreen
 import com.pomodoro.app.ui.screens.TasksScreen
 import com.pomodoro.app.ui.screens.TimerScreen
@@ -34,7 +36,8 @@ import com.pomodoro.app.ui.theme.PomodoroTheme
 
 private enum class AppTab(val label: String, val icon: ImageVector) {
     TIMER("Timer", Icons.Rounded.Timer),
-    TASKS("Tugas", Icons.Rounded.Checklist),
+    TASKS("Project", Icons.Rounded.Checklist),
+    REPORT("Laporan", Icons.Rounded.Assessment),
     SETTINGS("Pengaturan", Icons.Rounded.Settings)
 }
 
@@ -53,7 +56,8 @@ fun PomodoroAppRoot(viewModel: PomodoroViewModel) {
                         Text(
                             text = when (currentTab) {
                                 AppTab.TIMER -> "Pomodoro Focus"
-                                AppTab.TASKS -> "Daftar Tugas"
+                                AppTab.TASKS -> "Project & Step"
+                                AppTab.REPORT -> "Laporan Fokus"
                                 AppTab.SETTINGS -> "Pengaturan"
                             },
                             fontWeight = FontWeight.SemiBold,
@@ -98,17 +102,31 @@ fun PomodoroAppRoot(viewModel: PomodoroViewModel) {
                     onSkip = viewModel::skipPhase,
                     onSwitchMode = viewModel::switchMode,
                     onOpenTasks = { currentTab = AppTab.TASKS },
+                    onSwitchToAdHoc = viewModel::switchToAdHoc,
+                    onResumeInterrupted = viewModel::resumeInterruptedContext,
+                    onDismissInterrupted = viewModel::dismissInterruptedContext,
                     modifier = contentModifier
                 )
 
                 AppTab.TASKS -> TasksScreen(
+                    projects = uiState.projects,
                     tasks = uiState.tasks,
                     activeTaskId = uiState.activeTaskId,
+                    onAddProject = viewModel::addProject,
+                    onDeleteProject = viewModel::deleteProject,
                     onAddTask = viewModel::addTask,
                     onSelectTask = viewModel::selectActiveTask,
                     onToggleCompleted = viewModel::toggleTaskCompleted,
+                    onUpdateContextNote = viewModel::updateTaskContextNote,
                     onDeleteTask = viewModel::deleteTask,
                     onClearCompleted = viewModel::clearCompletedTasks,
+                    modifier = contentModifier
+                )
+
+                AppTab.REPORT -> ReportScreen(
+                    projects = uiState.projects,
+                    tasks = uiState.tasks,
+                    sessionLogs = uiState.sessionLogs,
                     modifier = contentModifier
                 )
 
