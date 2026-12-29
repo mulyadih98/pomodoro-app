@@ -23,12 +23,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.LibraryBooks
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
-import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -38,14 +42,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -59,66 +60,69 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.pomodoro.app.logic.ProjectReportLogic
 import com.pomodoro.app.model.ProjectItem
+import com.pomodoro.app.model.ProjectPriority
+import com.pomodoro.app.model.ProjectStatus
+import com.pomodoro.app.model.ProjectTemplate
+import com.pomodoro.app.model.SessionLog
 import com.pomodoro.app.model.TaskItem
 
+private const val FILTER_DASHBOARD = "__DASHBOARD__"
 private const val FILTER_ALL = "__ALL__"
 private const val FILTER_ADHOC = "__ADHOC__"
-
-private val ProjectPalette = listOf(
-    0xFFD84339L,
-    0xFF00796BL,
-    0xFF3949ABL,
-    0xFFEF6C00L,
-    0xFF7B1FA2L,
-    0xFF0288D1L
-)
 
 @Composable
 fun TasksScreen(
     projects: List<ProjectItem>,
+    templates: List<ProjectTemplate>,
     tasks: List<TaskItem>,
+    sessionLogs: List<SessionLog>,
     activeTaskId: String?,
-    onAddProject: (name: String, colorHex: Long) -> Unit,
+    onAddProject: (
+        name: String,
+        colorHex: Long,
+        priority: ProjectPriority,
+        description: String,
+        deadlineMillis: Long?,
+        templateSteps: List<String>
+    ) -> Unit,
+    onUpdateProject: (ProjectItem) -> Unit,
     onDeleteProject: (String) -> Unit,
+    onAddTemplate: (name: String, steps: List<String>) -> Unit,
+    onDeleteTemplate: (String) -> Unit,
     onAddTask: (title: String, estimatedPomodoros: Int, projectId: String?, isAdHoc: Boolean) -> Unit,
+    onUpdateTask: (
+        taskId: String,
+        title: String,
+        estimatedPomodoros: Int,
+        isBlocked: Boolean,
+        blockedReason: String,
+        contextNote: String
+    ) -> Unit,
+    onMoveStep: (taskId: String, moveUp: Boolean) -> Unit,
     onSelectTask: (String) -> Unit,
     onToggleCompleted: (String) -> Unit,
-    onUpdateContextNote: (taskId: String, note: String) -> Unit,
     onDeleteTask: (String) -> Unit,
     onClearCompleted: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var selectedFilter by remember { mutableStateOf(FILTER_ALL) }
+    var selectedFilter by remember { mutableStateOf(FILTER_DASHBOARD) }
+    var dashboardStatusFilter by remember { mutableStateOf<ProjectStatus?>(ProjectStatus.ACTIVE) }
     var showAddTaskDialog by remember { mutableStateOf(false) }
-    var showAddProjectDialog by remember { mutableStateOf(false) }
+    var showProjectFormDialog by remember { mutableStateOf(false) }
+    var editingProject by remember { mutableStateOf<ProjectItem?>(null) }
+    var showTemplatesDialog by remember { mutableStateOf(false) }
     var skippedStepWarning by remember { mutableStateOf<Pair<TaskItem, TaskItem>?>(null) }
-    var editingNoteTask by remember { mutableStateOf<TaskItem?>(null) }
+    var editingTask by remember { mutableStateOf<TaskItem?>(null) }
     var deletingProject by remember { mutableStateOf<ProjectItem?>(null) }
 
-    // Reset filter if selected project was deleted
     val selectedProject = projects.firstOrNull { it.id == selectedFilter }
-    if (selectedFilter != FILTER_ALL && selectedFilter != FILTER_ADHOC && selectedProject == null) {
-        selectedFilter = FILTER_ALL
+    if (selectedFilter !in listOf(FILTER_DASHBOARD, FILTER_ALL, FILTER_ADHOC) && selectedProject == null) {
+        selectedFilter = FILTER_DASHBOARD
     }
-
-    val filteredTasks = when (selectedFilter) {
-        FILTER_ALL -> tasks
-        FILTER_ADHOC -> tasks.filter { it.isAdHoc }
-        else -> tasks.filter { it.projectId == selectedFilter }
-    }
-
-    val sortedTasks = filteredTasks.sortedWith(
-        compareBy<TaskItem> { it.isCompleted }
-            .thenByDescending { it.isAdHoc }
-            .thenBy { if (it.stepOrder > 0) it.stepOrder else Int.MAX_VALUE }
-            .thenByDescending { it.createdAtMillis }
-    )
-
-    val hasCompletedTasks = filteredTasks.any { it.isCompleted }
 
     Box(modifier = modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Project Filter Bar
+            // Top Navigation Filter Bar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -127,6 +131,18 @@ fun TasksScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                FilterChip(
+                    selected = selectedFilter == FILTER_DASHBOARD,
+                    onClick = { selectedFilter = FILTER_DASHBOARD },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Dashboard,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    label = { Text("Dashboard") }
+                )
                 FilterChip(
                     selected = selectedFilter == FILTER_ALL,
                     onClick = { selectedFilter = FILTER_ALL },
@@ -161,7 +177,10 @@ fun TasksScreen(
                 }
                 FilterChip(
                     selected = false,
-                    onClick = { showAddProjectDialog = true },
+                    onClick = {
+                        editingProject = null
+                        showProjectFormDialog = true
+                    },
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Rounded.Add,
@@ -171,175 +190,114 @@ fun TasksScreen(
                     },
                     label = { Text("Project") }
                 )
-            }
-
-            // Selected Project Progress Header
-            if (selectedProject != null) {
-                val projectSteps = tasks.filter { it.projectId == selectedProject.id && !it.isAdHoc }
-                val completedSteps = projectSteps.count { it.isCompleted }
-                val totalSteps = projectSteps.size
-                val nextStepId = ProjectReportLogic.findNextStepId(selectedProject.id, tasks)
-                val nextStep = projectSteps.firstOrNull { it.id == nextStepId }
-
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = Color(selectedProject.colorHex).copy(alpha = 0.12f)
-                    )
-                ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(12.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(selectedProject.colorHex))
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = selectedProject.name,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Text(
-                                text = "$completedSteps/$totalSteps step",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            IconButton(
-                                onClick = { deletingProject = selectedProject },
-                                modifier = Modifier.size(32.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Delete,
-                                    contentDescription = "Hapus Project",
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                        if (totalSteps > 0) {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            LinearProgressIndicator(
-                                progress = { completedSteps.toFloat() / totalSteps.toFloat() },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(6.dp)
-                                    .clip(RoundedCornerShape(3.dp)),
-                                color = Color(selectedProject.colorHex)
-                            )
-                        }
-                        if (nextStep != null) {
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = "Step berikutnya: Step ${nextStep.stepOrder} — ${nextStep.title}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (sortedTasks.isEmpty()) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(32.dp),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        text = if (selectedProject != null) "Belum ada step di ${selectedProject.name}" else "Belum ada tugas",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "Tekan tombol + untuk menambah step berurutan atau tugas ad-hoc.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 88.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    item {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Ketuk tugas untuk fokus di Timer",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            if (hasCompletedTasks) {
-                                TextButton(onClick = onClearCompleted) {
-                                    Text("Hapus Selesai")
-                                }
-                            }
-                        }
-                    }
-
-                    items(sortedTasks, key = { it.id }) { task ->
-                        val project = projects.firstOrNull { it.id == task.projectId }
-                        val isActive = task.id == activeTaskId && !task.isCompleted
-                        val isNextStep = task.projectId != null &&
-                            !task.isAdHoc &&
-                            ProjectReportLogic.findNextStepId(task.projectId, tasks) == task.id
-
-                        TaskCard(
-                            task = task,
-                            project = project,
-                            isActive = isActive,
-                            isNextStep = isNextStep,
-                            onSelect = { if (!task.isCompleted) onSelectTask(task.id) },
-                            onToggleCompleted = {
-                                val missingPrior = ProjectReportLogic.findMissingPriorStep(task, tasks)
-                                if (missingPrior != null) {
-                                    skippedStepWarning = task to missingPrior
-                                } else {
-                                    onToggleCompleted(task.id)
-                                }
-                            },
-                            onEditNote = { editingNoteTask = task },
-                            onDelete = { onDeleteTask(task.id) }
+                FilterChip(
+                    selected = false,
+                    onClick = { showTemplatesDialog = true },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.LibraryBooks,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
                         )
+                    },
+                    label = { Text("Template") }
+                )
+            }
+
+            if (selectedFilter == FILTER_DASHBOARD) {
+                ProjectDashboardView(
+                    projects = projects,
+                    tasks = tasks,
+                    sessionLogs = sessionLogs,
+                    statusFilter = dashboardStatusFilter,
+                    onStatusFilterChange = { dashboardStatusFilter = it },
+                    onOpenProject = { selectedFilter = it.id },
+                    onEditProject = {
+                        editingProject = it
+                        showProjectFormDialog = true
+                    },
+                    onCreateProjectClick = {
+                        editingProject = null
+                        showProjectFormDialog = true
                     }
-                }
+                )
+            } else {
+                TaskListView(
+                    projects = projects,
+                    tasks = tasks,
+                    selectedFilter = selectedFilter,
+                    selectedProject = selectedProject,
+                    activeTaskId = activeTaskId,
+                    onEditProject = {
+                        editingProject = it
+                        showProjectFormDialog = true
+                    },
+                    onDeleteProjectRequest = { deletingProject = it },
+                    onSelectTask = onSelectTask,
+                    onToggleCompleted = { task ->
+                        val missingPrior = ProjectReportLogic.findMissingPriorStep(task, tasks)
+                        if (missingPrior != null) {
+                            skippedStepWarning = task to missingPrior
+                        } else {
+                            onToggleCompleted(task.id)
+                        }
+                    },
+                    onEditTask = { editingTask = it },
+                    onMoveStep = onMoveStep,
+                    onDeleteTask = onDeleteTask,
+                    onClearCompleted = onClearCompleted
+                )
             }
         }
 
         FloatingActionButton(
-            onClick = { showAddTaskDialog = true },
+            onClick = {
+                if (selectedFilter == FILTER_DASHBOARD) {
+                    editingProject = null
+                    showProjectFormDialog = true
+                } else {
+                    showAddTaskDialog = true
+                }
+            },
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(20.dp),
             containerColor = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary
         ) {
-            Icon(imageVector = Icons.Rounded.Add, contentDescription = "Tambah Step atau Tugas")
+            Icon(
+                imageVector = Icons.Rounded.Add,
+                contentDescription = if (selectedFilter == FILTER_DASHBOARD) "Tambah Project" else "Tambah Step atau Tugas"
+            )
         }
     }
 
-    if (showAddProjectDialog) {
-        AddProjectDialog(
-            onDismiss = { showAddProjectDialog = false },
-            onConfirm = { name, colorHex ->
-                onAddProject(name, colorHex)
-                showAddProjectDialog = false
+    if (showProjectFormDialog) {
+        ProjectFormDialog(
+            existingProject = editingProject,
+            templates = templates,
+            onDismiss = {
+                showProjectFormDialog = false
+                editingProject = null
+            },
+            onCreate = { name, colorHex, priority, desc, deadline, tplSteps ->
+                onAddProject(name, colorHex, priority, desc, deadline, tplSteps)
+                showProjectFormDialog = false
+            },
+            onUpdate = { updated ->
+                onUpdateProject(updated)
+                showProjectFormDialog = false
+                editingProject = null
             }
+        )
+    }
+
+    if (showTemplatesDialog) {
+        TemplatesManagerDialog(
+            templates = templates,
+            onAddTemplate = onAddTemplate,
+            onDeleteTemplate = onDeleteTemplate,
+            onDismiss = { showTemplatesDialog = false }
         )
     }
 
@@ -384,13 +342,13 @@ fun TasksScreen(
         )
     }
 
-    editingNoteTask?.let { task ->
-        EditContextNoteDialog(
+    editingTask?.let { task ->
+        EditTaskDialog(
             task = task,
-            onDismiss = { editingNoteTask = null },
-            onSave = { note ->
-                onUpdateContextNote(task.id, note)
-                editingNoteTask = null
+            onDismiss = { editingTask = null },
+            onSave = { title, est, blocked, reason, note ->
+                onUpdateTask(task.id, title, est, blocked, reason, note)
+                editingTask = null
             }
         )
     }
@@ -422,20 +380,528 @@ fun TasksScreen(
 }
 
 @Composable
+private fun ProjectDashboardView(
+    projects: List<ProjectItem>,
+    tasks: List<TaskItem>,
+    sessionLogs: List<SessionLog>,
+    statusFilter: ProjectStatus?,
+    onStatusFilterChange: (ProjectStatus?) -> Unit,
+    onOpenProject: (ProjectItem) -> Unit,
+    onEditProject: (ProjectItem) -> Unit,
+    onCreateProjectClick: () -> Unit
+) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        // Status filter row
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            ProjectStatus.entries.forEach { status ->
+                val count = projects.count { it.status == status }
+                FilterChip(
+                    selected = statusFilter == status,
+                    onClick = { onStatusFilterChange(status) },
+                    label = { Text("${status.label} ($count)") }
+                )
+            }
+            FilterChip(
+                selected = statusFilter == null,
+                onClick = { onStatusFilterChange(null) },
+                label = { Text("Semua (${projects.size})") }
+            )
+        }
+
+        val visibleProjects = projects
+            .filter { statusFilter == null || it.status == statusFilter }
+            .sortedWith(
+                compareBy<ProjectItem> { it.priority.sortRank }
+                    .thenBy { it.deadlineMillis ?: Long.MAX_VALUE }
+                    .thenByDescending { it.createdAtMillis }
+            )
+
+        if (visibleProjects.isEmpty()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(32.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = if (projects.isEmpty()) "Belum ada Project" else "Tidak ada project di status ini",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "Buat Project baru (bisa langsung dari Template) untuk memantau prioritas, deadline, dan step berurutan.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (projects.isEmpty()) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    TextButton(onClick = onCreateProjectClick) {
+                        Text("+ Buat Project Pertama")
+                    }
+                }
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 88.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                items(visibleProjects, key = { it.id }) { project ->
+                    val projectSteps = tasks.filter { it.projectId == project.id && !it.isAdHoc }
+                    val completedSteps = projectSteps.count { it.isCompleted }
+                    val totalSteps = projectSteps.size
+                    val blockedCount = projectSteps.count { !it.isCompleted && it.isBlocked }
+                    val nextStepId = ProjectReportLogic.findNextStepId(project.id, tasks)
+                    val nextStep = projectSteps.firstOrNull { it.id == nextStepId }
+                    val totalMinutes = sessionLogs
+                        .filter { it.projectId == project.id }
+                        .sumOf { it.durationMinutes }
+                    val deadlineInfo = ProjectReportLogic.computeDeadlineInfo(project.deadlineMillis)
+
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable { onOpenProject(project) },
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.58f)
+                        )
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(12.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(project.colorHex))
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = project.name,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                IconButton(
+                                    onClick = { onEditProject(project) },
+                                    modifier = Modifier.size(30.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Edit,
+                                        contentDescription = "Edit Project",
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+
+                            // Status, Priority, Deadline Badges
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                SmallBadge(
+                                    text = project.status.label,
+                                    containerColor = when (project.status) {
+                                        ProjectStatus.ACTIVE -> MaterialTheme.colorScheme.secondaryContainer
+                                        ProjectStatus.ON_HOLD -> MaterialTheme.colorScheme.tertiaryContainer
+                                        ProjectStatus.COMPLETED -> MaterialTheme.colorScheme.surfaceVariant
+                                    },
+                                    contentColor = when (project.status) {
+                                        ProjectStatus.ACTIVE -> MaterialTheme.colorScheme.onSecondaryContainer
+                                        ProjectStatus.ON_HOLD -> MaterialTheme.colorScheme.onTertiaryContainer
+                                        ProjectStatus.COMPLETED -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                )
+                                SmallBadge(
+                                    text = "Prioritas ${project.priority.label}",
+                                    containerColor = when (project.priority) {
+                                        ProjectPriority.HIGH -> MaterialTheme.colorScheme.errorContainer
+                                        ProjectPriority.MEDIUM -> MaterialTheme.colorScheme.primaryContainer
+                                        ProjectPriority.LOW -> MaterialTheme.colorScheme.surfaceVariant
+                                    },
+                                    contentColor = when (project.priority) {
+                                        ProjectPriority.HIGH -> MaterialTheme.colorScheme.onErrorContainer
+                                        ProjectPriority.MEDIUM -> MaterialTheme.colorScheme.onPrimaryContainer
+                                        ProjectPriority.LOW -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                )
+                                if (deadlineInfo != null) {
+                                    SmallBadge(
+                                        text = deadlineInfo.label,
+                                        containerColor = if (deadlineInfo.isOverdue) {
+                                            MaterialTheme.colorScheme.error
+                                        } else if (deadlineInfo.isUrgent) {
+                                            MaterialTheme.colorScheme.errorContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceVariant
+                                        },
+                                        contentColor = if (deadlineInfo.isOverdue) {
+                                            MaterialTheme.colorScheme.onError
+                                        } else if (deadlineInfo.isUrgent) {
+                                            MaterialTheme.colorScheme.onErrorContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
+                                    )
+                                }
+                            }
+
+                            if (project.description.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = project.description,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            if (totalSteps > 0) {
+                                LinearProgressIndicator(
+                                    progress = { completedSteps.toFloat() / totalSteps.toFloat() },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(6.dp)
+                                        .clip(RoundedCornerShape(3.dp)),
+                                    color = Color(project.colorHex)
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = when {
+                                        nextStep != null -> "Next: Step ${nextStep.stepOrder} — ${nextStep.title}"
+                                        totalSteps > 0 -> "Semua $totalSteps step selesai!"
+                                        else -> "Belum ada step"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "$completedSteps/$totalSteps • ${ProjectReportLogic.formatMinutes(totalMinutes)}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+
+                            if (blockedCount > 0) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "⚠ $blockedCount step sedang tertahan (blocked)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TaskListView(
+    projects: List<ProjectItem>,
+    tasks: List<TaskItem>,
+    selectedFilter: String,
+    selectedProject: ProjectItem?,
+    activeTaskId: String?,
+    onEditProject: (ProjectItem) -> Unit,
+    onDeleteProjectRequest: (ProjectItem) -> Unit,
+    onSelectTask: (String) -> Unit,
+    onToggleCompleted: (TaskItem) -> Unit,
+    onEditTask: (TaskItem) -> Unit,
+    onMoveStep: (taskId: String, moveUp: Boolean) -> Unit,
+    onDeleteTask: (String) -> Unit,
+    onClearCompleted: () -> Unit
+) {
+    val filteredTasks = when (selectedFilter) {
+        FILTER_ALL -> tasks
+        FILTER_ADHOC -> tasks.filter { it.isAdHoc }
+        else -> tasks.filter { it.projectId == selectedFilter }
+    }
+
+    val sortedTasks = filteredTasks.sortedWith(
+        compareBy<TaskItem> { it.isCompleted }
+            .thenByDescending { it.isAdHoc }
+            .thenBy { if (it.stepOrder > 0) it.stepOrder else Int.MAX_VALUE }
+            .thenByDescending { it.createdAtMillis }
+    )
+
+    val sequentialIdsInProject = if (selectedProject != null) {
+        tasks
+            .filter { it.projectId == selectedProject.id && !it.isAdHoc && it.stepOrder > 0 }
+            .sortedBy { it.stepOrder }
+            .map { it.id }
+    } else {
+        emptyList()
+    }
+
+    val hasCompletedTasks = filteredTasks.any { it.isCompleted }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        // Selected Project Rich Header
+        if (selectedProject != null) {
+            val projectSteps = tasks.filter { it.projectId == selectedProject.id && !it.isAdHoc }
+            val completedSteps = projectSteps.count { it.isCompleted }
+            val totalSteps = projectSteps.size
+            val nextStepId = ProjectReportLogic.findNextStepId(selectedProject.id, tasks)
+            val nextStep = projectSteps.firstOrNull { it.id == nextStepId }
+            val deadlineInfo = ProjectReportLogic.computeDeadlineInfo(selectedProject.deadlineMillis)
+
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = Color(selectedProject.colorHex).copy(alpha = 0.12f)
+                )
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(12.dp)
+                                .clip(CircleShape)
+                                .background(Color(selectedProject.colorHex))
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = selectedProject.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = { onEditProject(selectedProject) },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = "Edit Project",
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = { onDeleteProjectRequest(selectedProject) },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Delete,
+                                contentDescription = "Hapus Project",
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SmallBadge(
+                            text = selectedProject.status.label,
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                        SmallBadge(
+                            text = "Prioritas ${selectedProject.priority.label}",
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        if (deadlineInfo != null) {
+                            SmallBadge(
+                                text = deadlineInfo.label,
+                                containerColor = if (deadlineInfo.isOverdue) {
+                                    MaterialTheme.colorScheme.error
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceVariant
+                                },
+                                contentColor = if (deadlineInfo.isOverdue) {
+                                    MaterialTheme.colorScheme.onError
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
+                        }
+                    }
+
+                    if (selectedProject.description.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = selectedProject.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    if (totalSteps > 0) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        LinearProgressIndicator(
+                            progress = { completedSteps.toFloat() / totalSteps.toFloat() },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(3.dp)),
+                            color = Color(selectedProject.colorHex)
+                        )
+                    }
+                    if (nextStep != null) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Progres $completedSteps/$totalSteps • Berikutnya: Step ${nextStep.stepOrder} (${nextStep.title})",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+
+        if (sortedTasks.isEmpty()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(32.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = if (selectedProject != null) "Belum ada step di ${selectedProject.name}" else "Belum ada tugas",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "Tekan tombol + untuk menambah step berurutan atau tugas ad-hoc.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 88.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Ketuk tugas untuk fokus di Timer",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (hasCompletedTasks) {
+                            TextButton(onClick = onClearCompleted) {
+                                Text("Hapus Selesai")
+                            }
+                        }
+                    }
+                }
+
+                items(sortedTasks, key = { it.id }) { task ->
+                    val project = projects.firstOrNull { it.id == task.projectId }
+                    val isActive = task.id == activeTaskId && !task.isCompleted
+                    val isNextStep = task.projectId != null &&
+                        !task.isAdHoc &&
+                        ProjectReportLogic.findNextStepId(task.projectId, tasks) == task.id
+
+                    val seqIdx = sequentialIdsInProject.indexOf(task.id)
+                    val canMoveUp = selectedProject != null && seqIdx > 0
+                    val canMoveDown = selectedProject != null && seqIdx in 0 until (sequentialIdsInProject.size - 1)
+
+                    TaskCard(
+                        task = task,
+                        project = project,
+                        isActive = isActive,
+                        isNextStep = isNextStep,
+                        canMoveUp = canMoveUp,
+                        canMoveDown = canMoveDown,
+                        onSelect = { if (!task.isCompleted) onSelectTask(task.id) },
+                        onToggleCompleted = { onToggleCompleted(task) },
+                        onEdit = { onEditTask(task) },
+                        onMoveUp = { onMoveStep(task.id, true) },
+                        onMoveDown = { onMoveStep(task.id, false) },
+                        onDelete = { onDeleteTask(task.id) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SmallBadge(
+    text: String,
+    containerColor: Color,
+    contentColor: Color
+) {
+    Surface(
+        color = containerColor,
+        shape = RoundedCornerShape(6.dp)
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            color = contentColor,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+        )
+    }
+}
+
+@Composable
 private fun TaskCard(
     task: TaskItem,
     project: ProjectItem?,
     isActive: Boolean,
     isNextStep: Boolean,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
     onSelect: () -> Unit,
     onToggleCompleted: () -> Unit,
-    onEditNote: () -> Unit,
+    onEdit: () -> Unit,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val border = if (isActive) {
-        BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
-    } else {
-        null
+    val border = when {
+        isActive -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+        task.isBlocked && !task.isCompleted -> BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f))
+        else -> null
     }
 
     Card(
@@ -462,85 +928,66 @@ private fun TaskCard(
                 Icon(
                     imageVector = if (task.isCompleted) {
                         Icons.Rounded.CheckCircle
+                    } else if (task.isBlocked) {
+                        Icons.Rounded.Block
                     } else {
                         Icons.Rounded.RadioButtonUnchecked
                     },
                     contentDescription = "Tandai Selesai",
-                    tint = if (task.isCompleted) {
-                        MaterialTheme.colorScheme.secondary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
+                    tint = when {
+                        task.isCompleted -> MaterialTheme.colorScheme.secondary
+                        task.isBlocked -> MaterialTheme.colorScheme.error
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
                     }
                 )
             }
 
             Column(modifier = Modifier.weight(1f)) {
-                // Badges row
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     if (project != null) {
-                        Surface(
-                            color = Color(project.colorHex).copy(alpha = 0.18f),
-                            shape = RoundedCornerShape(6.dp)
-                        ) {
-                            Text(
-                                text = project.name,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color(project.colorHex),
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
+                        SmallBadge(
+                            text = project.name,
+                            containerColor = Color(project.colorHex).copy(alpha = 0.18f),
+                            contentColor = Color(project.colorHex)
+                        )
                     }
                     if (task.isAdHoc) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.tertiaryContainer,
-                            shape = RoundedCornerShape(6.dp)
-                        ) {
-                            Text(
-                                text = "AD-HOC",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
+                        SmallBadge(
+                            text = "AD-HOC",
+                            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer
+                        )
                     } else if (task.stepOrder > 0) {
-                        Surface(
-                            color = if (isNextStep) {
+                        SmallBadge(
+                            text = if (isNextStep) "STEP ${task.stepOrder} • NEXT" else "STEP ${task.stepOrder}",
+                            containerColor = if (isNextStep) {
                                 MaterialTheme.colorScheme.secondaryContainer
                             } else {
                                 MaterialTheme.colorScheme.surfaceVariant
                             },
-                            shape = RoundedCornerShape(6.dp)
-                        ) {
-                            Text(
-                                text = if (isNextStep) "STEP ${task.stepOrder} • NEXT" else "STEP ${task.stepOrder}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (isNextStep) {
-                                    MaterialTheme.colorScheme.onSecondaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
+                            contentColor = if (isNextStep) {
+                                MaterialTheme.colorScheme.onSecondaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                    }
+                    if (task.isBlocked && !task.isCompleted) {
+                        SmallBadge(
+                            text = "BLOCKED",
+                            containerColor = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer
+                        )
                     }
                     if (isActive) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.primary,
-                            shape = RoundedCornerShape(6.dp)
-                        ) {
-                            Text(
-                                text = "AKTIF",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
+                        SmallBadge(
+                            text = "AKTIF",
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        )
                     }
                 }
 
@@ -560,8 +1007,19 @@ private fun TaskCard(
                     overflow = TextOverflow.Ellipsis
                 )
 
+                if (task.isBlocked && !task.isCompleted && task.blockedReason.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "Tertahan: ${task.blockedReason}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
                 if (task.contextNote.isNotBlank()) {
-                    Spacer(modifier = Modifier.height(3.dp))
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = "Catatan: ${task.contextNote}",
                         style = MaterialTheme.typography.bodySmall,
@@ -579,236 +1037,50 @@ private fun TaskCard(
                 )
             }
 
-            IconButton(onClick = onEditNote) {
+            if (canMoveUp || canMoveDown) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    IconButton(
+                        onClick = onMoveUp,
+                        enabled = canMoveUp,
+                        modifier = Modifier.size(28.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowUp,
+                            contentDescription = "Geser Naik",
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = onMoveDown,
+                        enabled = canMoveDown,
+                        modifier = Modifier.size(28.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = "Geser Turun",
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+
+            IconButton(onClick = onEdit, modifier = Modifier.size(36.dp)) {
                 Icon(
-                    imageVector = Icons.Rounded.EditNote,
-                    contentDescription = "Catatan Posisi Terakhir",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    imageVector = Icons.Rounded.Edit,
+                    contentDescription = "Edit Tugas",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(19.dp)
                 )
             }
 
-            IconButton(onClick = onDelete) {
+            IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
                 Icon(
                     imageVector = Icons.Rounded.Delete,
                     contentDescription = "Hapus Tugas",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(19.dp)
                 )
             }
         }
     }
-}
-
-@Composable
-private fun AddProjectDialog(
-    onDismiss: () -> Unit,
-    onConfirm: (name: String, colorHex: Long) -> Unit
-) {
-    var name by remember { mutableStateOf("") }
-    var selectedColor by remember { mutableLongStateOf(ProjectPalette.first()) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Project Baru") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Nama Project") },
-                    placeholder = { Text("Contoh: Migrasi Server / App Android") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Text(
-                    text = "Warna Label",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ProjectPalette.forEach { hex ->
-                        val selected = selectedColor == hex
-                        Box(
-                            modifier = Modifier
-                                .size(if (selected) 34.dp else 28.dp)
-                                .clip(CircleShape)
-                                .background(Color(hex))
-                                .clickable { selectedColor = hex },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (selected) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(12.dp)
-                                        .clip(CircleShape)
-                                        .background(Color.White)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = { onConfirm(name, selectedColor) },
-                enabled = name.isNotBlank()
-            ) {
-                Text("Buat Project")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Batal")
-            }
-        }
-    )
-}
-
-@Composable
-private fun AddTaskDialog(
-    projects: List<ProjectItem>,
-    defaultProjectId: String?,
-    defaultAdHoc: Boolean,
-    onDismiss: () -> Unit,
-    onConfirm: (title: String, estimatedPomodoros: Int, projectId: String?, isAdHoc: Boolean) -> Unit
-) {
-    var title by remember { mutableStateOf("") }
-    var estimate by remember { mutableIntStateOf(2) }
-    var selectedProjectId by remember { mutableStateOf(defaultProjectId) }
-    var isAdHoc by remember { mutableStateOf(defaultAdHoc) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (isAdHoc) "Tugas Ad-Hoc Baru" else "Step / Tugas Baru") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = !isAdHoc,
-                        onClick = { isAdHoc = false },
-                        label = { Text("Step Terencana") }
-                    )
-                    FilterChip(
-                        selected = isAdHoc,
-                        onClick = { isAdHoc = true },
-                        label = { Text("Ad-Hoc") }
-                    )
-                }
-
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text(if (isAdHoc) "Nama issue / ad-hoc" else "Nama step / tugas") },
-                    placeholder = { Text("Contoh: Setup SSL Nginx") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                if (projects.isNotEmpty()) {
-                    Text(
-                        text = "Masukkan ke Project:",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        FilterChip(
-                            selected = selectedProjectId == null,
-                            onClick = { selectedProjectId = null },
-                            label = { Text("Tanpa Project") }
-                        )
-                        projects.forEach { project ->
-                            FilterChip(
-                                selected = selectedProjectId == project.id,
-                                onClick = { selectedProjectId = project.id },
-                                label = { Text(project.name) }
-                            )
-                        }
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "Estimasi Pomodoro",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(
-                            onClick = { if (estimate > 1) estimate-- },
-                            modifier = Modifier.size(36.dp)
-                        ) {
-                            Icon(Icons.Rounded.Remove, contentDescription = "Kurangi")
-                        }
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "$estimate",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        IconButton(
-                            onClick = { if (estimate < 12) estimate++ },
-                            modifier = Modifier.size(36.dp)
-                        ) {
-                            Icon(Icons.Rounded.Add, contentDescription = "Tambah")
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = { onConfirm(title, estimate, selectedProjectId, isAdHoc) },
-                enabled = title.isNotBlank()
-            ) {
-                Text("Simpan")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Batal")
-            }
-        }
-    )
-}
-
-@Composable
-private fun EditContextNoteDialog(
-    task: TaskItem,
-    onDismiss: () -> Unit,
-    onSave: (String) -> Unit
-) {
-    var note by remember { mutableStateOf(task.contextNote) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Catatan Posisi Terakhir") },
-        text = {
-            OutlinedTextField(
-                value = note,
-                onValueChange = { note = it },
-                label = { Text("Terakhir sampai mana?") },
-                placeholder = { Text("Mis: baru selesai backup DB, lanjut migrasi") },
-                modifier = Modifier.fillMaxWidth()
-            )
-        },
-        confirmButton = {
-            TextButton(onClick = { onSave(note) }) {
-                Text("Simpan")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Batal")
-            }
-        }
-    )
 }

@@ -5,9 +5,12 @@ import com.pomodoro.app.model.ReportPeriod
 import com.pomodoro.app.model.SessionLog
 import com.pomodoro.app.model.TaskItem
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
+import java.time.ZoneOffset
 
 class ProjectReportLogicTest {
 
@@ -73,5 +76,46 @@ class ProjectReportLogicTest {
         assertTrue(report.contains("Project A"))
         assertTrue(report.contains("Step 1/2"))
         assertTrue(report.contains("Step 2: Deploy"))
+    }
+
+    @Test
+    fun reorderProjectStep_swapsAdjacentStepOrders() {
+        val tasks = listOf(
+            TaskItem(id = "1", title = "Step 1", projectId = "pA", stepOrder = 1),
+            TaskItem(id = "2", title = "Step 2", projectId = "pA", stepOrder = 2),
+            TaskItem(id = "3", title = "Step 3", projectId = "pA", stepOrder = 3)
+        )
+
+        val movedUp = ProjectReportLogic.reorderProjectStep(tasks, taskId = "3", moveUp = true)
+        assertEquals(2, movedUp.first { it.id == "3" }.stepOrder)
+        assertEquals(3, movedUp.first { it.id == "2" }.stepOrder)
+        assertEquals(1, movedUp.first { it.id == "1" }.stepOrder)
+    }
+
+    @Test
+    fun findNextStepId_prefersUnblockedStep() {
+        val tasks = listOf(
+            TaskItem(id = "1", title = "Blocked Step", projectId = "pA", stepOrder = 1, isBlocked = true),
+            TaskItem(id = "2", title = "Ready Step", projectId = "pA", stepOrder = 2, isBlocked = false)
+        )
+
+        assertEquals("2", ProjectReportLogic.findNextStepId("pA", tasks))
+    }
+
+    @Test
+    fun computeDeadlineInfo_detectsOverdueAndUrgentDates() {
+        val zone = ZoneOffset.UTC
+        val now = LocalDate.of(2026, 5, 10).atStartOfDay(zone).toInstant().toEpochMilli()
+        val overdue = LocalDate.of(2026, 5, 8).atStartOfDay(zone).toInstant().toEpochMilli()
+        val urgent = LocalDate.of(2026, 5, 12).atStartOfDay(zone).toInstant().toEpochMilli()
+
+        val overdueInfo = ProjectReportLogic.computeDeadlineInfo(overdue, now, zone)
+        assertEquals("Lewat 2 hari", overdueInfo?.label)
+        assertTrue(overdueInfo?.isOverdue == true)
+
+        val urgentInfo = ProjectReportLogic.computeDeadlineInfo(urgent, now, zone)
+        assertEquals("Sisa 2 hari", urgentInfo?.label)
+        assertFalse(urgentInfo?.isOverdue == true)
+        assertTrue(urgentInfo?.isUrgent == true)
     }
 }

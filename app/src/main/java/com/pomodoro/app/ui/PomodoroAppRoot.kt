@@ -119,14 +119,20 @@ fun PomodoroAppRoot(viewModel: PomodoroViewModel) {
 
                 AppTab.TASKS -> TasksScreen(
                     projects = uiState.projects,
+                    templates = uiState.templates,
                     tasks = uiState.tasks,
+                    sessionLogs = uiState.sessionLogs,
                     activeTaskId = uiState.activeTaskId,
                     onAddProject = viewModel::addProject,
+                    onUpdateProject = viewModel::updateProject,
                     onDeleteProject = viewModel::deleteProject,
+                    onAddTemplate = viewModel::addTemplate,
+                    onDeleteTemplate = viewModel::deleteTemplate,
                     onAddTask = viewModel::addTask,
+                    onUpdateTask = viewModel::updateTask,
+                    onMoveStep = viewModel::moveProjectStep,
                     onSelectTask = viewModel::selectActiveTask,
                     onToggleCompleted = viewModel::toggleTaskCompleted,
-                    onUpdateContextNote = viewModel::updateTaskContextNote,
                     onDeleteTask = viewModel::deleteTask,
                     onClearCompleted = viewModel::clearCompletedTasks,
                     modifier = contentModifier

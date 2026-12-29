@@ -7,8 +7,87 @@ import com.pomodoro.app.model.TaskItem
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 
 object ProjectReportLogic {
+
+    data class DeadlineInfo(
+        val label: String,
+        val isOverdue: Boolean,
+        val isUrgent: Boolean
+    )
+
+    fun computeDeadlineInfo(
+        deadlineMillis: Long?,
+        nowMillis: Long = System.currentTimeMillis(),
+        zoneId: ZoneId = ZoneId.systemDefault()
+    ): DeadlineInfo? {
+        if (deadlineMillis == null) return null
+        val today = Instant.ofEpochMilli(nowMillis).atZone(zoneId).toLocalDate()
+        val target = Instant.ofEpochMilli(deadlineMillis).atZone(zoneId).toLocalDate()
+        val daysBetween = ChronoUnit.DAYS.between(today, target)
+
+        return when {
+            daysBetween < 0 -> DeadlineInfo(
+                label = "Lewat ${-daysBetween} hari",
+                isOverdue = true,
+                isUrgent = true
+            )
+
+            daysBetween == 0L -> DeadlineInfo(
+                label = "Deadline hari ini!",
+                isOverdue = false,
+                isUrgent = true
+            )
+
+            daysBetween in 1..3 -> DeadlineInfo(
+                label = "Sisa $daysBetween hari",
+                isOverdue = false,
+                isUrgent = true
+            )
+
+            else -> {
+                val formatted = DateTimeFormatter.ofPattern("dd MMM").format(target)
+                DeadlineInfo(
+                    label = "Target $formatted",
+                    isOverdue = false,
+                    isUrgent = false
+                )
+            }
+        }
+    }
+
+    /**
+     * Swaps [taskId]'s stepOrder with its adjacent sequential step in the same project.
+     */
+    fun reorderProjectStep(
+        tasks: List<TaskItem>,
+        taskId: String,
+        moveUp: Boolean
+    ): List<TaskItem> {
+        val target = tasks.firstOrNull { it.id == taskId } ?: return tasks
+        if (target.projectId == null || target.isAdHoc || target.stepOrder <= 0) return tasks
+
+        val siblings = tasks
+            .filter { it.projectId == target.projectId && !it.isAdHoc && it.stepOrder > 0 }
+            .sortedBy { it.stepOrder }
+
+        val currentIndex = siblings.indexOfFirst { it.id == taskId }
+        if (currentIndex == -1) return tasks
+
+        val swapIndex = if (moveUp) currentIndex - 1 else currentIndex + 1
+        if (swapIndex !in siblings.indices) return tasks
+
+        val neighbor = siblings[swapIndex]
+        return tasks.map { task ->
+            when (task.id) {
+                target.id -> task.copy(stepOrder = neighbor.stepOrder)
+                neighbor.id -> task.copy(stepOrder = target.stepOrder)
+                else -> task
+            }
+        }
+    }
 
     /**
      * Returns the earliest incomplete step before [targetTask] in the same project,
@@ -29,13 +108,14 @@ object ProjectReportLogic {
     }
 
     /**
-     * Returns the ID of the next sequential incomplete step for [projectId].
+     * Returns the ID of the next sequential incomplete step for [projectId],
+     * preferring unblocked steps when available.
      */
     fun findNextStepId(projectId: String, allTasks: List<TaskItem>): String? {
-        return allTasks
+        val incomplete = allTasks
             .filter { it.projectId == projectId && !it.isAdHoc && !it.isCompleted && it.stepOrder > 0 }
-            .minByOrNull { it.stepOrder }
-            ?.id
+            .sortedBy { it.stepOrder }
+        return (incomplete.firstOrNull { !it.isBlocked } ?: incomplete.firstOrNull())?.id
     }
 
     fun filterLogs(

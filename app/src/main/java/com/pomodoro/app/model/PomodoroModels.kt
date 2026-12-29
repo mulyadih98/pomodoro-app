@@ -23,6 +23,18 @@ enum class AlarmSound(val label: String, val durationLabel: String) {
     SYSTEM_ALARM("Alarm Sistem HP", "6,0 dtk")
 }
 
+enum class ProjectStatus(val label: String) {
+    ACTIVE("Aktif"),
+    ON_HOLD("On Hold"),
+    COMPLETED("Selesai")
+}
+
+enum class ProjectPriority(val label: String, val sortRank: Int) {
+    HIGH("Tinggi", 0),
+    MEDIUM("Sedang", 1),
+    LOW("Rendah", 2)
+}
+
 @Serializable
 data class PomodoroSettings(
     val focusMinutes: Int = 25,
@@ -52,7 +64,18 @@ data class ProjectItem(
     val id: String,
     val name: String,
     val colorHex: Long = 0xFFD84339,
+    val status: ProjectStatus = ProjectStatus.ACTIVE,
+    val priority: ProjectPriority = ProjectPriority.MEDIUM,
+    val description: String = "",
+    val deadlineMillis: Long? = null,
     val createdAtMillis: Long = System.currentTimeMillis()
+)
+
+@Serializable
+data class ProjectTemplate(
+    val id: String,
+    val name: String,
+    val steps: List<String> = emptyList()
 )
 
 @Serializable
@@ -62,6 +85,8 @@ data class TaskItem(
     val projectId: String? = null,
     val stepOrder: Int = 0,
     val isAdHoc: Boolean = false,
+    val isBlocked: Boolean = false,
+    val blockedReason: String = "",
     val contextNote: String = "",
     val estimatedPomodoros: Int = 1,
     val completedPomodoros: Int = 0,

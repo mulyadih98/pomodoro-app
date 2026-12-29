@@ -10,6 +10,8 @@ import com.pomodoro.app.model.InterruptedContext
 import com.pomodoro.app.model.PomodoroMode
 import com.pomodoro.app.model.PomodoroSettings
 import com.pomodoro.app.model.ProjectItem
+import com.pomodoro.app.model.ProjectPriority
+import com.pomodoro.app.model.ProjectTemplate
 import com.pomodoro.app.model.SessionLog
 import com.pomodoro.app.model.TaskItem
 import com.pomodoro.app.model.ThemeMode
@@ -35,6 +37,7 @@ data class PomodoroUiState(
     val timer: TimerState = TimerState(),
     val settings: PomodoroSettings = PomodoroSettings(),
     val projects: List<ProjectItem> = emptyList(),
+    val templates: List<ProjectTemplate> = emptyList(),
     val tasks: List<TaskItem> = emptyList(),
     val activeTaskId: String? = null,
     val interruptedContext: InterruptedContext? = null,
@@ -67,9 +70,10 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
         TimerStateHolder.state,
         repository.settingsFlow,
         repository.projectsFlow,
+        repository.templatesFlow,
         repository.tasksFlow
-    ) { timer, settings, projects, tasks ->
-        Quad(timer, settings, projects, tasks)
+    ) { timer, settings, projects, templates, tasks ->
+        CoreBundle(timer, settings, projects, templates, tasks)
     }
 
     val uiState: StateFlow<PomodoroUiState> = combine(
@@ -82,6 +86,7 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
             timer = core.timer,
             settings = core.settings,
             projects = core.projects,
+            templates = core.templates,
             tasks = core.tasks,
             activeTaskId = activeTaskId,
             interruptedContext = interruptedContext,
@@ -250,16 +255,74 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
         PomodoroTimerService.sendAction(appContext, PomodoroTimerService.ACTION_SWITCH_MODE, mode)
     }
 
-    fun addProject(name: String, colorHex: Long) {
+    fun addProject(
+        name: String,
+        colorHex: Long,
+        priority: ProjectPriority = ProjectPriority.MEDIUM,
+        description: String = "",
+        deadlineMillis: Long? = null,
+        templateSteps: List<String> = emptyList()
+    ) {
         if (name.isBlank()) return
         viewModelScope.launch {
-            repository.addProject(name, colorHex)
+            repository.addProject(
+                name = name,
+                colorHex = colorHex,
+                priority = priority,
+                description = description,
+                deadlineMillis = deadlineMillis,
+                templateSteps = templateSteps
+            )
+        }
+    }
+
+    fun updateProject(project: ProjectItem) {
+        viewModelScope.launch {
+            repository.updateProject(project)
         }
     }
 
     fun deleteProject(projectId: String) {
         viewModelScope.launch {
             repository.deleteProject(projectId)
+        }
+    }
+
+    fun addTemplate(name: String, steps: List<String>) {
+        viewModelScope.launch {
+            repository.addTemplate(name, steps)
+        }
+    }
+
+    fun deleteTemplate(templateId: String) {
+        viewModelScope.launch {
+            repository.deleteTemplate(templateId)
+        }
+    }
+
+    fun updateTask(
+        taskId: String,
+        title: String,
+        estimatedPomodoros: Int,
+        isBlocked: Boolean,
+        blockedReason: String,
+        contextNote: String
+    ) {
+        viewModelScope.launch {
+            repository.updateTask(
+                taskId = taskId,
+                title = title,
+                estimatedPomodoros = estimatedPomodoros,
+                isBlocked = isBlocked,
+                blockedReason = blockedReason,
+                contextNote = contextNote
+            )
+        }
+    }
+
+    fun moveProjectStep(taskId: String, moveUp: Boolean) {
+        viewModelScope.launch {
+            repository.moveProjectStep(taskId, moveUp)
         }
     }
 
@@ -356,10 +419,11 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
         updateSettings { it.copy(themeMode = next) }
     }
 
-    private data class Quad(
+    private data class CoreBundle(
         val timer: TimerState,
         val settings: PomodoroSettings,
         val projects: List<ProjectItem>,
+        val templates: List<ProjectTemplate>,
         val tasks: List<TaskItem>
     )
 }

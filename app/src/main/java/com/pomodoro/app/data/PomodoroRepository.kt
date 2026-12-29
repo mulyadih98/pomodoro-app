@@ -8,10 +8,14 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.pomodoro.app.logic.ProjectReportLogic
 import com.pomodoro.app.model.AlarmSound
 import com.pomodoro.app.model.InterruptedContext
 import com.pomodoro.app.model.PomodoroSettings
 import com.pomodoro.app.model.ProjectItem
+import com.pomodoro.app.model.ProjectPriority
+import com.pomodoro.app.model.ProjectStatus
+import com.pomodoro.app.model.ProjectTemplate
 import com.pomodoro.app.model.SessionLog
 import com.pomodoro.app.model.TaskItem
 import com.pomodoro.app.model.ThemeMode
@@ -44,6 +48,7 @@ class PomodoroRepository(private val context: Context) {
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val ALARM_SOUND = stringPreferencesKey("alarm_sound")
         val PROJECTS_JSON = stringPreferencesKey("projects_json")
+        val TEMPLATES_JSON = stringPreferencesKey("templates_json")
         val TASKS_JSON = stringPreferencesKey("tasks_json")
         val ACTIVE_TASK_ID = stringPreferencesKey("active_task_id")
         val INTERRUPTED_CONTEXT_JSON = stringPreferencesKey("interrupted_context_json")
@@ -72,6 +77,11 @@ class PomodoroRepository(private val context: Context) {
 
     val projectsFlow: Flow<List<ProjectItem>> = context.dataStore.data.map { prefs ->
         decodeProjects(prefs[Keys.PROJECTS_JSON])
+    }
+
+    val templatesFlow: Flow<List<ProjectTemplate>> = context.dataStore.data.map { prefs ->
+        val raw = prefs[Keys.TEMPLATES_JSON]
+        if (raw == null) defaultTemplates() else decodeTemplates(raw)
     }
 
     val tasksFlow: Flow<List<TaskItem>> = context.dataStore.data.map { prefs ->
@@ -116,17 +126,113 @@ class PomodoroRepository(private val context: Context) {
         }
     }
 
-    suspend fun addProject(name: String, colorHex: Long): ProjectItem {
+    suspend fun addProject(
+        name: String,
+        colorHex: Long,
+        priority: ProjectPriority = ProjectPriority.MEDIUM,
+        description: String = "",
+        deadlineMillis: Long? = null,
+        templateSteps: List<String> = emptyList()
+    ): ProjectItem {
         val project = ProjectItem(
             id = UUID.randomUUID().toString(),
             name = name.trim(),
-            colorHex = colorHex
+            colorHex = colorHex,
+            status = ProjectStatus.ACTIVE,
+            priority = priority,
+            description = description.trim(),
+            deadlineMillis = deadlineMillis
         )
         context.dataStore.edit { prefs ->
-            val current = decodeProjects(prefs[Keys.PROJECTS_JSON])
-            prefs[Keys.PROJECTS_JSON] = json.encodeToString(current + project)
+            val currentProjects = decodeProjects(prefs[Keys.PROJECTS_JSON])
+            prefs[Keys.PROJECTS_JSON] = json.encodeToString(currentProjects + project)
+
+            val cleanedSteps = templateSteps.map { it.trim() }.filter { it.isNotEmpty() }
+            if (cleanedSteps.isNotEmpty()) {
+                val currentTasks = decodeTasks(prefs[Keys.TASKS_JSON])
+                val newTasks = cleanedSteps.mapIndexed { index, stepTitle ->
+                    TaskItem(
+                        id = UUID.randomUUID().toString(),
+                        title = stepTitle,
+                        projectId = project.id,
+                        stepOrder = index + 1,
+                        isAdHoc = false,
+                        estimatedPomodoros = 1
+                    )
+                }
+                prefs[Keys.TASKS_JSON] = json.encodeToString(currentTasks + newTasks)
+                if (prefs[Keys.ACTIVE_TASK_ID].isNullOrBlank()) {
+                    prefs[Keys.ACTIVE_TASK_ID] = newTasks.first().id
+                }
+            }
         }
         return project
+    }
+
+    suspend fun updateProject(updatedProject: ProjectItem) {
+        context.dataStore.edit { prefs ->
+            val current = decodeProjects(prefs[Keys.PROJECTS_JSON])
+            val updated = current.map { if (it.id == updatedProject.id) updatedProject else it }
+            prefs[Keys.PROJECTS_JSON] = json.encodeToString(updated)
+        }
+    }
+
+    suspend fun addTemplate(name: String, steps: List<String>) {
+        val cleanedSteps = steps.map { it.trim() }.filter { it.isNotEmpty() }
+        if (name.isBlank() || cleanedSteps.isEmpty()) return
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.TEMPLATES_JSON]?.let { decodeTemplates(it) } ?: defaultTemplates()
+            val newTemplate = ProjectTemplate(
+                id = UUID.randomUUID().toString(),
+                name = name.trim(),
+                steps = cleanedSteps
+            )
+            prefs[Keys.TEMPLATES_JSON] = json.encodeToString(current + newTemplate)
+        }
+    }
+
+    suspend fun deleteTemplate(templateId: String) {
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.TEMPLATES_JSON]?.let { decodeTemplates(it) } ?: defaultTemplates()
+            val updated = current.filterNot { it.id == templateId }
+            prefs[Keys.TEMPLATES_JSON] = json.encodeToString(updated)
+        }
+    }
+
+    suspend fun updateTask(
+        taskId: String,
+        title: String,
+        estimatedPomodoros: Int,
+        isBlocked: Boolean,
+        blockedReason: String,
+        contextNote: String
+    ) {
+        if (title.isBlank()) return
+        context.dataStore.edit { prefs ->
+            val current = decodeTasks(prefs[Keys.TASKS_JSON])
+            val updated = current.map { task ->
+                if (task.id == taskId) {
+                    task.copy(
+                        title = title.trim(),
+                        estimatedPomodoros = estimatedPomodoros.coerceIn(1, 12),
+                        isBlocked = isBlocked,
+                        blockedReason = if (isBlocked) blockedReason.trim() else "",
+                        contextNote = contextNote.trim()
+                    )
+                } else {
+                    task
+                }
+            }
+            prefs[Keys.TASKS_JSON] = json.encodeToString(updated)
+        }
+    }
+
+    suspend fun moveProjectStep(taskId: String, moveUp: Boolean) {
+        context.dataStore.edit { prefs ->
+            val current = decodeTasks(prefs[Keys.TASKS_JSON])
+            val reordered = ProjectReportLogic.reorderProjectStep(current, taskId, moveUp)
+            prefs[Keys.TASKS_JSON] = json.encodeToString(reordered)
+        }
     }
 
     suspend fun deleteProject(projectId: String) {
@@ -365,6 +471,36 @@ class PomodoroRepository(private val context: Context) {
         if (raw.isNullOrBlank()) return emptyList()
         return runCatching { json.decodeFromString<List<ProjectItem>>(raw) }.getOrDefault(emptyList())
     }
+
+    private fun decodeTemplates(raw: String?): List<ProjectTemplate> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching { json.decodeFromString<List<ProjectTemplate>>(raw) }.getOrDefault(emptyList())
+    }
+
+    private fun defaultTemplates(): List<ProjectTemplate> = listOf(
+        ProjectTemplate(
+            id = "tpl_deploy",
+            name = "Deploy / Update Aplikasi",
+            steps = listOf(
+                "Backup data & konfigurasi",
+                "Build / tarik versi terbaru",
+                "Terapkan update & migrasi",
+                "Uji fungsionalitas utama",
+                "Monitoring & konfirmasi user"
+            )
+        ),
+        ProjectTemplate(
+            id = "tpl_issue",
+            name = "Troubleshooting Issue",
+            steps = listOf(
+                "Reproduksi masalah & kumpulkan log",
+                "Identifikasi akar penyebab",
+                "Terapkan perbaikan",
+                "Verifikasi bersama user",
+                "Catat dokumentasi singkat"
+            )
+        )
+    )
 
     private fun decodeTasks(raw: String?): List<TaskItem> {
         if (raw.isNullOrBlank()) return emptyList()
